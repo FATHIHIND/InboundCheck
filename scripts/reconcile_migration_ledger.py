@@ -68,9 +68,14 @@ CANONICAL_MIGRATIONS: Tuple[Tuple[str, str], ...] = (
     ("20261029000001", "durable_failover_dispatch_intent_and_quarantine"),
     ("20261031000001", "harden_worker_rpc_acls_and_overloads"),
     ("20261031000002", "durable_notification_outbox_and_retry_scheduling"),
+    ("20261124000001", "pr_sec_01_harden_profile_client_privileges"),
+    ("20261124000002", "pr_sec_01_safe_profile_provisioning"),
 )
 # Backward-compatible alias for existing test imports
 CANONICAL_28_MIGRATIONS = CANONICAL_MIGRATIONS
+# M1/M2 are physical migrations. Ledger reconciliation must never stamp them
+# as applied before an operator has actually run their SQL.
+RECONCILIATION_MIGRATIONS = CANONICAL_MIGRATIONS[:-2]
 
 PRODUCTION_REF = "tbjcldcoozvuvyipeonh"
 STAGING_REF = "wymgyqnqwlliotkxamtd"
@@ -176,9 +181,9 @@ def generate_forward_reconciliation_sql(
     provenance: str = RECONCILIATION_PROVENANCE,
 ) -> str:
     """Generate the fully hardened atomic forward reconciliation SQL transaction."""
-    total_canonical = len(CANONICAL_MIGRATIONS)
-    values_clause = ",\n    ".join([f"('{v}', '{n}', '{provenance}')" for v, n in CANONICAL_MIGRATIONS])
-    target_in_clause = ",\n        ".join([f"'{v}'" for v, _ in CANONICAL_MIGRATIONS])
+    total_canonical = len(RECONCILIATION_MIGRATIONS)
+    values_clause = ",\n    ".join([f"('{v}', '{n}', '{provenance}')" for v, n in RECONCILIATION_MIGRATIONS])
+    target_in_clause = ",\n        ".join([f"'{v}'" for v, _ in RECONCILIATION_MIGRATIONS])
 
     sql = f"""-- ============================================================================
 -- INBOUNDCHECK — MIGRATION LEDGER RECONCILIATION TRANSACTION
@@ -357,9 +362,9 @@ def generate_defensive_rollback_sql(
     provenance: str = RECONCILIATION_PROVENANCE,
 ) -> str:
     """Generate the targeted defensive rollback SQL transaction restoring complete original legacy statements."""
-    total_canonical = len(CANONICAL_MIGRATIONS)
-    target_in_clause = ",\n        ".join([f"'{v}'" for v, _ in CANONICAL_MIGRATIONS])
-    values_clause = ",\n            ".join([f"('{v}', '{n}', '{provenance}')" for v, n in CANONICAL_MIGRATIONS])
+    total_canonical = len(RECONCILIATION_MIGRATIONS)
+    target_in_clause = ",\n        ".join([f"'{v}'" for v, _ in RECONCILIATION_MIGRATIONS])
+    values_clause = ",\n            ".join([f"('{v}', '{n}', '{provenance}')" for v, n in RECONCILIATION_MIGRATIONS])
 
     # Extract exact legacy statements for full recovery
     r1 = CANONICAL_3_LEGACY_ROWS["20260910165935"]
@@ -538,8 +543,8 @@ def generate_post_reconciliation_verification_sql(
     provenance: str = RECONCILIATION_PROVENANCE,
 ) -> str:
     """Generate the exact CTE-based post-reconciliation verification query (Option A: Target Rows)."""
-    total_canonical = len(CANONICAL_MIGRATIONS)
-    values_clause = ",\n        ".join([f"('{v}', '{n}')" for v, n in CANONICAL_MIGRATIONS])
+    total_canonical = len(RECONCILIATION_MIGRATIONS)
+    values_clause = ",\n        ".join([f"('{v}', '{n}')" for v, n in RECONCILIATION_MIGRATIONS])
 
     sql = f"""-- ============================================================================
 -- INBOUNDCHECK — POST-RECONCILIATION VERIFICATION QUERY (READ-ONLY)
@@ -618,7 +623,7 @@ def verify_post_reconciliation_ledger(
     Returns (is_valid, error_messages).
     """
     errors: List[str] = []
-    total_canonical = len(CANONICAL_MIGRATIONS)
+    total_canonical = len(RECONCILIATION_MIGRATIONS)
 
     if len(rows) != total_canonical:
         errors.append(f"Row count mismatch: expected exactly {total_canonical} rows, found {len(rows)}")
@@ -627,7 +632,7 @@ def verify_post_reconciliation_ledger(
 
     # Verify each canonical target row
     target_versions = set()
-    for exp_v, exp_name in CANONICAL_MIGRATIONS:
+    for exp_v, exp_name in RECONCILIATION_MIGRATIONS:
         target_versions.add(exp_v)
         if exp_v not in row_map:
             errors.append(f"Missing canonical migration: {exp_v} ({exp_name})")
@@ -665,7 +670,7 @@ def plan_reconciliation(existing_rows: List[Dict[str, Any]]) -> Dict[str, Any]:
     existing_versions = {r.get("version"): r for r in existing_rows}
     rows_to_insert = [
         {"version": v, "name": n}
-        for v, n in CANONICAL_MIGRATIONS
+        for v, n in RECONCILIATION_MIGRATIONS
         if v not in existing_versions
     ]
     legacy_rows_to_remove = [
@@ -673,7 +678,7 @@ def plan_reconciliation(existing_rows: List[Dict[str, Any]]) -> Dict[str, Any]:
         if r.get("version") in CANONICAL_3_LEGACY_ROWS
     ]
     collisions = [
-        v for v, _ in CANONICAL_MIGRATIONS
+        v for v, _ in RECONCILIATION_MIGRATIONS
         if v in existing_versions
     ]
 

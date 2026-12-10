@@ -58,7 +58,8 @@ async def get_user_subscription(user_id: str = Depends(get_current_user_id)):
     if sub_status == "trialing":
         if is_trial_expired(profile):
             sub_status = "expired"
-            supabase_service.update_user_profile(user_id, {"subscription_status": "expired"})
+            if profile:
+                supabase_service.update_user_profile(user_id, {"subscription_status": "expired"})
         elif trial_ends_at_str:
             dt = parse_utc_datetime(trial_ends_at_str)
             if dt:

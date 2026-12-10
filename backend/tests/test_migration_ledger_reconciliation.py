@@ -1,5 +1,6 @@
 import copy
 import hashlib
+import json
 from pathlib import Path
 try:
     import pytest
@@ -13,6 +14,7 @@ sys.path.insert(0, str(REPO_ROOT / "scripts"))
 
 from reconcile_migration_ledger import (
     CANONICAL_MIGRATIONS,
+    RECONCILIATION_MIGRATIONS,
     CANONICAL_28_MIGRATIONS,
     CANONICAL_3_LEGACY_ROWS,
     RECONCILIATION_PROVENANCE,
@@ -32,10 +34,11 @@ def test_scan_local_migrations_matches_canonical_sequence():
     assert len(migrations) == len(CANONICAL_MIGRATIONS)
     # Migration IDs are appended only together with their SQL files (later slices);
     # update the count and tail together when a migration slice lands.
-    assert len(CANONICAL_MIGRATIONS) == 31
-    assert CANONICAL_MIGRATIONS[-2:] == (
-        ("20261031000001", "harden_worker_rpc_acls_and_overloads"),
+    assert len(CANONICAL_MIGRATIONS) == 33
+    assert CANONICAL_MIGRATIONS[-3:] == (
         ("20261031000002", "durable_notification_outbox_and_retry_scheduling"),
+        ("20261124000001", "pr_sec_01_harden_profile_client_privileges"),
+        ("20261124000002", "pr_sec_01_safe_profile_provisioning"),
     )
     for idx, (m, (exp_v, exp_name)) in enumerate(zip(migrations, CANONICAL_MIGRATIONS)):
         assert m.version == exp_v
@@ -126,9 +129,9 @@ def test_plan_reconciliation_detects_rows_to_insert_and_legacy_to_remove():
     plan = plan_reconciliation(mock_rows)
     assert plan["initial_count"] == 3
     assert plan["legacy_rows_to_remove_count"] == 3
-    assert plan["target_insert_count"] == len(CANONICAL_MIGRATIONS)
-    assert len(plan["rows_to_insert"]) == len(CANONICAL_MIGRATIONS)
-    assert plan["projected_final_count"] == len(CANONICAL_MIGRATIONS)
+    assert plan["target_insert_count"] == len(RECONCILIATION_MIGRATIONS)
+    assert len(plan["rows_to_insert"]) == len(RECONCILIATION_MIGRATIONS)
+    assert plan["projected_final_count"] == len(RECONCILIATION_MIGRATIONS)
     assert plan["collisions_count"] == 0
 
 
@@ -161,14 +164,14 @@ def test_forward_sql_concurrency_and_fail_closed_properties():
 
     # 5. Postcondition assertions present
     assert "POSTCONDITION FAILED [Q-01]" in sql
-    assert f"Expected exactly {len(CANONICAL_MIGRATIONS)} rows" in sql
+    assert f"Expected exactly {len(RECONCILIATION_MIGRATIONS)} rows" in sql
     assert "POSTCONDITION FAILED [Q-02]" in sql
     assert "POSTCONDITION FAILED [Q-03]" in sql
     assert "POSTCONDITION FAILED [Q-04]" in sql
     assert "legacy rows still exist in schema_migrations" in sql
 
     # 6. All canonical versions present in SQL with positive provenance
-    for v, name in CANONICAL_MIGRATIONS:
+    for v, name in RECONCILIATION_MIGRATIONS:
         assert f"('{v}', '{name}', '{RECONCILIATION_PROVENANCE}')" in sql
     assert f"Provenance Marker: {RECONCILIATION_PROVENANCE}" in sql
 
@@ -188,7 +191,7 @@ def test_rollback_sql_properties():
 
     # 3. Preconditions and postconditions
     assert "ROLLBACK PRECONDITION FAILED [R-01]" in sql
-    assert f"Expected exactly {len(CANONICAL_MIGRATIONS)} rows in ledger" in sql
+    assert f"Expected exactly {len(RECONCILIATION_MIGRATIONS)} rows in ledger" in sql
     assert "ROLLBACK PRECONDITION FAILED [R-02]" in sql
     assert "ROLLBACK PRECONDITION FAILED [R-03]" in sql
     assert "ROLLBACK EXECUTION FAILED" in sql
@@ -242,7 +245,7 @@ def test_cli_dry_run_execution(tmp_path):
     res = subprocess.run(cmd, capture_output=True, text=True, cwd=str(REPO_ROOT))
     assert res.returncode == 0
     assert f"[+] Successfully verified {len(CANONICAL_MIGRATIONS)} local migrations matching canonical sequence." in res.stdout
-    assert f"Projected Final Count:      {len(CANONICAL_MIGRATIONS)} (Exact Universal Parity)" in res.stdout
+    assert f"Projected Final Count:      {len(RECONCILIATION_MIGRATIONS)} (Exact Universal Parity)" in res.stdout
     assert "[+] Dry-run simulation complete. ZERO database writes executed." in res.stdout
     assert out_sql.exists()
     assert out_rb.exists()
@@ -255,7 +258,7 @@ def test_cli_dry_run_execution(tmp_path):
 def _setup_mock_canonical_rows():
     """Helper to build the valid post-reconciliation canonical ledger rows."""
     rows = []
-    for v, n in CANONICAL_MIGRATIONS:
+    for v, n in RECONCILIATION_MIGRATIONS:
         rows.append({
             "version": v,
             "name": n,
@@ -280,7 +283,7 @@ def test_post_reconciliation_verification_fails_on_missing_canonical_pair():
     rows = [r for r in rows if r["version"] != "20261012000001"]
     is_valid, errors = verify_post_reconciliation_ledger(rows)
     assert not is_valid
-    assert any(f"Row count mismatch: expected exactly {len(CANONICAL_MIGRATIONS)} rows" in e for e in errors)
+    assert any(f"Row count mismatch: expected exactly {len(RECONCILIATION_MIGRATIONS)} rows" in e for e in errors)
     assert any("Missing canonical migration: 20261012000001" in e for e in errors)
 
 
@@ -307,7 +310,7 @@ def test_post_reconciliation_verification_fails_on_unexpected_rogue_row():
     })
     is_valid, errors = verify_post_reconciliation_ledger(rows)
     assert not is_valid
-    assert any(f"Row count mismatch: expected exactly {len(CANONICAL_MIGRATIONS)} rows" in e for e in errors)
+    assert any(f"Row count mismatch: expected exactly {len(RECONCILIATION_MIGRATIONS)} rows" in e for e in errors)
     assert any("Unexpected rogue versions found in ledger: ['20261101000001']" in e for e in errors)
 
 
@@ -340,7 +343,7 @@ def test_post_reconciliation_verification_fails_on_invalid_provenance():
 def test_rollback_refuses_when_subsequent_migration_exists():
     sql = generate_defensive_rollback_sql()
     # Check that precondition R-01 enforces the canonical count and refuses if evolved
-    assert f"Expected exactly {len(CANONICAL_MIGRATIONS)} rows in ledger, found %" in sql
+    assert f"Expected exactly {len(RECONCILIATION_MIGRATIONS)} rows in ledger, found %" in sql
     assert "Rollback is refused because ledger state has evolved." in sql
 
 
@@ -356,7 +359,7 @@ def test_post_reconciliation_verification_sql_query_structure():
     assert "check_rogue_rows" in sql
 
     # Verify all canonical migrations are referenced in SQL
-    for v, name in CANONICAL_MIGRATIONS:
+    for v, name in RECONCILIATION_MIGRATIONS:
         assert f"('{v}', '{name}')" in sql
 
 
@@ -434,4 +437,51 @@ def test_migration_31_outbox_and_retry_definitions():
         assert f"GRANT EXECUTE ON FUNCTION public.{sig} TO postgres, service_role;" in content
         assert f"ALTER FUNCTION public.{sig} OWNER TO postgres;" in content
         assert f"ALTER FUNCTION public.{sig} SET search_path = public, pg_temp;" in content
+
+
+def test_migration_33_m2_is_appended_and_reconciliation_remains_latched():
+    """M2 is appended as #33; generated reconciliation keeps its three-row latch."""
+    assert len(CANONICAL_MIGRATIONS) == 33
+    assert CANONICAL_MIGRATIONS[-2:] == (
+        ("20261124000001", "pr_sec_01_harden_profile_client_privileges"),
+        ("20261124000002", "pr_sec_01_safe_profile_provisioning"),
+    )
+
+    migration = REPO_ROOT / "supabase" / "migrations" / "20261124000002_pr_sec_01_safe_profile_provisioning.sql"
+    assert migration.exists(), "Migration 20261124000002 must exist"
+    assert scan_local_migrations(REPO_ROOT / "supabase" / "migrations")[-1].filepath == migration
+
+    forward = generate_forward_reconciliation_sql()
+    assert "PRECONDITION FAILED [P-01]: Expected exactly 3 starting rows" in forward
+    assert "WHERE version IN (" in forward
+    assert "20261124000001" not in forward
+    assert "20261124000002" not in forward
+    for sql in (generate_defensive_rollback_sql(), generate_post_reconciliation_verification_sql()):
+        assert "20261124000001" not in sql
+        assert "20261124000002" not in sql
+
+
+def test_t3_harness_manifest_covers_m2_ordering_concurrency_and_compensation():
+    """T3 adds required cells without removing the T1/T2 cell contract."""
+    manifest = json.loads((REPO_ROOT / "supabase/tests/pr_sec_01/cells.json").read_text(encoding="utf-8"))
+    manifest_bytes = (REPO_ROOT / "supabase/tests/pr_sec_01/cells.json").read_bytes()
+    baseline_bytes = (REPO_ROOT / "supabase/tests/pr_sec_01/baselines.json").read_bytes()
+    ids = {definition["id"] for definition in manifest["definitions"]}
+
+    assert manifest["cell_count"] == 74
+    assert hashlib.sha256(manifest_bytes).hexdigest() == "76b2be9f39e583a4c11d232cf6216383610ec05b08344448703434ef9a55541a"
+    assert hashlib.sha256(baseline_bytes).hexdigest() == "79120ff0bc246053aa70075e29744fb36418b72afe21f931c1cc678dc1c0c778"
+    assert manifest["cells"] == [f"test_cell[{definition['id']}]" for definition in manifest["definitions"]]
+    assert len(manifest["cells"][:52]) == 52
+    assert manifest["cell_count"] == len(manifest["cells"]) == len(manifest["definitions"])
+    assert len(ids) == len(manifest["definitions"])
+    assert {f"cal.roles.pg{major}" for major in (15, 17)} <= ids
+    assert {f"m1.A.apply.pg{major}" for major in (15, 17)} <= ids
+    assert {f"m2.behavior.A.pg{major}" for major in (15, 17)} <= ids
+    assert {f"m2.security.A.pg{major}" for major in (15, 17)} <= ids
+    assert {f"m2.idempotent.A.pg{major}" for major in (15, 17)} <= ids
+    assert {f"m2.concurrency.A.pg{major}" for major in (15, 17)} <= ids
+    assert {f"m2.rollback.A.pg{major}" for major in (15, 17)} <= ids
+    assert {f"m2.ordering.before.C.pg{major}" for major in (15, 17)} <= ids
+    assert {f"m2.ordering.after.C.pg{major}" for major in (15, 17)} <= ids
 

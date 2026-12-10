@@ -209,42 +209,56 @@ class SupabaseService:
         return default_profile
 
     def update_user_profile(self, user_id: str, updates: Dict[str, Any]) -> Dict[str, Any]:
-        """Update public.profiles record for user with fallback persistence and self-healing upsert."""
-        if not self._allow_in_memory_fallback() and not self._client:
+        """Update a profile, provisioning a missing row through the neutral service RPC."""
+        fallback_allowed = self._allow_in_memory_fallback()
+        if not fallback_allowed and not self._client:
             raise DatabaseUnavailableError("Database client is not connected in production")
 
-        profile = self.get_user_profile(user_id) or {"id": user_id}
+        existing_profile = self.get_user_profile(user_id)
+        profile = dict(existing_profile) if existing_profile else {"id": user_id}
         profile.update(updates)
 
-        # Synchronize tier and subscription_tier
+        # Preserve the existing local return shape for explicit in-memory fallback.
         if "subscription_tier" in updates and "tier" not in updates:
             profile["tier"] = updates["subscription_tier"]
         elif "tier" in updates and "subscription_tier" not in updates:
             profile["subscription_tier"] = updates["tier"]
 
-        if self._allow_in_memory_fallback():
+        if fallback_allowed:
             self._in_memory_profiles[user_id] = profile
 
         if self._client:
             try:
-                # Attempt primary update
-                res = self._client.table("profiles").update(updates).eq("id", user_id).execute()
-                # If no row was updated (profile didn't exist yet), self-heal via upsert
-                if not res.data:
-                    logger.info(f"No existing profile found for {user_id} during update. Upserting full record...")
-                    upsert_payload = {
-                        "id": user_id,
-                        "email": profile.get("email") or f"{user_id}@store.com",
-                        "tier": profile.get("tier", "starter"),
-                        "subscription_tier": profile.get("subscription_tier", "starter"),
-                        "subscription_status": profile.get("subscription_status", "active"),
-                        **updates,
-                    }
-                    self._client.table("profiles").upsert(upsert_payload).execute()
+                result = self._client.table("profiles").update(updates).eq("id", user_id).execute()
+                if result.data:
+                    # A row may have appeared between the read and update.
+                    return result.data[0] if existing_profile is None else profile
+                if fallback_allowed:
+                    return profile
+
+                rpc_result = self._client.rpc(
+                    "provision_neutral_profile", {"p_user_id": user_id}
+                ).execute()
+                rpc_data = rpc_result.data
+                if (not isinstance(rpc_data, list) or len(rpc_data) != 1
+                        or not isinstance(rpc_data[0], dict)
+                        or set(rpc_data[0]) != {"out_outcome"}):
+                    raise DatabaseUnavailableError("Profile provisioning returned a malformed outcome")
+                outcome = rpc_data[0]["out_outcome"]
+                logger.info("Profile provisioning for user %s: %s", user_id, outcome)
+                if outcome not in ("created", "exists"):
+                    raise DatabaseUnavailableError("Profile provisioning did not establish a profile")
+
+                retry = self._client.table("profiles").update(updates).eq("id", user_id).execute()
+                if not retry.data:
+                    raise DatabaseUnavailableError("Profile is missing after provisioning")
+                return retry.data[0]
+            except DatabaseUnavailableError:
+                raise
             except Exception as e:
-                logger.error(f"Failed to update user profile {user_id} in Supabase: {e}")
-                if not self._allow_in_memory_fallback():
-                    raise DatabaseUnavailableError(f"Database update failed for user profile {user_id}: {e}")
+                logger.error("Failed to update user profile %s in Supabase", user_id)
+                if not fallback_allowed:
+                    raise DatabaseUnavailableError("Database update or provisioning failed") from e
 
         return profile
 

@@ -75,6 +75,7 @@ async def verify_active_subscription_or_trial(
       - Returns HTTP 402 (Payment Required)
     """
     profile = supabase_service.get_user_profile(user_id)
+    profile_exists = bool(profile)
     if not profile:
         profile = {
             "id": user_id,
@@ -87,13 +88,14 @@ async def verify_active_subscription_or_trial(
 
     if sub_status == "trialing":
         if is_trial_expired(profile):
-            supabase_service.update_user_profile(
-                user_id,
-                {
-                    "subscription_status": "expired",
-                    "updated_at": datetime.now(timezone.utc).isoformat(),
-                },
-            )
+            if profile_exists:
+                supabase_service.update_user_profile(
+                    user_id,
+                    {
+                        "subscription_status": "expired",
+                        "updated_at": datetime.now(timezone.utc).isoformat(),
+                    },
+                )
             logger.info(
                 "Trial expired enforcement",
                 extra={

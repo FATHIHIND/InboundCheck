@@ -1,0 +1,50 @@
+{
+  "revision": "r4-T3",
+  "scope": "PROFILE-SCOPED baselines (profiles, policies, grants, triggers, handle_new_user, billing-column guards). Not production-equivalent for worker, outbox or delivery objects.",
+  "source": "Blob ids copied from the approved PR-SEC-01 baseline-r2 record; each file is read with `git cat-file blob <id>` so the content is bound by git object id.",
+  "common": [
+    {"path": "20260903000001_complete_production_schema.sql", "blob": "33c6f95bf7bb3932b8f01a16a9da228090965c25"},
+    {"path": "20260904000001_fix_handle_new_user_trigger.sql", "blob": "3aeab20bc382ee4737715b8049ae6e8aeadf6368"},
+    {"path": "20260908000001_add_stripe_billing_fields.sql", "blob": "4d0ed2c4d73ed81524eb2a12a48af7bb3d1ff453"},
+    {"path": "20260909000001_reputation_checks_and_alert_configs.sql", "blob": "4f3f7c8797b1582c7b07bfc1afdc6625e4ee6431"},
+    {"path": "20260909000002_performance_and_idempotency_hardening.sql", "blob": "d286b8e566c84d33af960e03f7e7e42723d07608"},
+    {"path": "20260910000001_modernize_rbl_and_secure_rls.sql", "blob": "e59d21f57f1440af559b297749344de032fcc6ca"},
+    {"path": "20260911000001_add_rbl_scan_results.sql", "blob": "8d9b0a73c9d3ee127756acb5ea0d195c027aa758"},
+    {"path": "20260912000001_add_audit_leases_and_failover_pipeline.sql", "blob": "6a4476d206e82f92df5aa8c1b909d7340bc48674"},
+    {"path": "20260912000002_add_delivery_failure_ingestion_and_idempotency.sql", "blob": "687d7e3cd7806e6c8305fca9bbf78b65731e939b"},
+    {"path": "20260912000003_add_delivery_failure_claim_rpc.sql", "blob": "59857445a07162631a543dd492b89d00c7cce26e"},
+    {"path": "20260912000004_allow_telegram_fallback_channel.sql", "blob": "30b9730f4bf812cc00ef82ef6b09460a25b68197"},
+    {"path": "20260913000001_add_readiness_and_revenue_risk.sql", "blob": "47a61203ea283f13e43ab9432b5dc84e9e43a39d"},
+    {"path": "20260913000002_add_spf_merge_plans.sql", "blob": "4123c84a352e281a48a3b8f562a2a37315c4f90e"},
+    {"path": "20260913000003_add_remote_asset_fetch_audit.sql", "blob": "40b0537b7662d6669ab3f0c31734271cf7e7bd88"},
+    {"path": "20260913000004_add_stripe_subscriptions.sql", "blob": "96f04493574cbc632254145913febf9f2d624ffa"},
+    {"path": "20260916000001_allow_agency_tier.sql", "blob": "2ddb45ccdf8b7a54d951b2cee36f6112dfd80bdb"},
+    {"path": "20260924000001_p0_security_hardening.sql", "blob": "ac60a44dd5316983d1f8d415ce3dcebfc2cc742b"},
+    {"path": "20260925000001_p1_reliability_remediation.sql", "blob": "61e2f58dc4248d3cd7bf0f0ac630ba64bd729231"},
+    {"path": "20260925000002_shield_profile_billing_columns.sql", "blob": "17e46047fc6772aa2fdccea84e9f416a30bb689f"},
+    {"path": "20260925000003_fix_profile_billing_trigger_schema.sql", "blob": "e79913a2d73dc2abcba77a301ea789b8882d19c5"},
+    {"path": "20260926000001_p1_failover_lease_recovery.sql", "blob": "87cac50ae8252f9d2f8c918b2e88cf81d88c96c5"},
+    {"path": "20260926000002_dns_autofix_production_foundation.sql", "blob": "a48be123d79b1fc4002a9f62575c8e8ab94320cb"},
+    {"path": "20260928000001_atomic_domain_quota_rpc.sql", "blob": "1a01bad21441b09adef64251b7bbeb3cbe8e24c2"},
+    {"path": "20260930000001_enterprise_legacy_migration_and_3tier_cleanup.sql", "blob": "29039ac2f86939991282f0e3a33f6510601abd5a"},
+    {"path": "20260930000002_ai_monthly_quota_ledger.sql", "blob": "cacbc7f663e30856b2bcc282944ae8c832968862"},
+    {"path": "20260930000003_ai_concurrency_leases.sql", "blob": "b0e81509c6aa1dccc643352d69eece43d6abcfc7"},
+    {"path": "20261001000001_ai_generation_telemetry.sql", "blob": "0db19c2069658384a7fd3fab28745eff80cbf910"},
+    {"path": "20261012000001_harden_rate_limit_windows_security.sql", "blob": "27d58d8ea5ea4cf18ca12e6ed1f237e8e3784cba"}
+  ],
+  "A_only_provenance": "20261107000002_shopify_billing_columns.sql is NOT in this branch's supabase/migrations (main stops at 20261031000002). Its blob is read from the git object store only; source commit 30b6ec9154296b7dba5b67fcd3a74137f91497ff (reachable from origin/p0-production-recovery). The harness fails closed with an explicit message if the object is absent, for example in a fresh clone that has not fetched that ref.",
+  "A_only": [
+    {"path": "20261107000002_shopify_billing_columns.sql", "blob": "fa6bcf97d8394e3d4337d0d9e47892bdb7fcf7f3"}
+  ],
+  "ordering_only_inputs": [
+    {"source_commit": "6136499fde110657203dae5aa5b6730f8266442e", "blob": "64709bb91faf1f293396890b76faab467267ed38", "path": "20261029000001_durable_failover_dispatch_intent_and_quarantine.sql", "baselines": ["C"]},
+    {"source_commit": "6136499fde110657203dae5aa5b6730f8266442e", "blob": "1653b35f005fdc0be9523e0ccf78a33c727541de", "path": "20261031000001_harden_worker_rpc_acls_and_overloads.sql", "baselines": ["C"]},
+    {"source_commit": "6136499fde110657203dae5aa5b6730f8266442e", "blob": "dae6fc7862ae17b54d8d52b623f9f6a6b26eb868", "path": "20261031000002_durable_notification_outbox_and_retry_scheduling.sql", "baselines": ["C"]}
+  ],
+  "ordering_variant_step": {
+    "source_commit": "30b6ec9154296b7dba5b67fcd3a74137f91497ff",
+    "blob": "fa2391f62c1fd3b4b9527db3efedbca2986a837d",
+    "path": "20261106000001_p0_client_table_boundaries.sql",
+    "note": "Applied as an ordering variant on baseline C only; never part of baseline A or B."
+  }
+}
