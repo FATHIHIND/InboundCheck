@@ -72,6 +72,7 @@ CANONICAL_MIGRATIONS: Tuple[Tuple[str, str], ...] = (
     ("20261107000002", "shopify_billing_columns"),
     ("20261124000001", "pr_sec_01_harden_profile_client_privileges"),
     ("20261124000002", "pr_sec_01_safe_profile_provisioning"),
+    ("20261212000001", "f_gr_revoke_client_privileges_outbox_and_events"),
 )
 # Backward-compatible alias for existing test imports
 CANONICAL_28_MIGRATIONS = CANONICAL_MIGRATIONS
@@ -80,6 +81,7 @@ CANONICAL_28_MIGRATIONS = CANONICAL_MIGRATIONS
 NON_RECONCILIATION_VERSIONS = frozenset((
     "20261107000001", "20261107000002",
     "20261124000001", "20261124000002",
+    "20261212000001",
 ))
 RECONCILIATION_MIGRATIONS = tuple(row for row in CANONICAL_MIGRATIONS if row[0] not in NON_RECONCILIATION_VERSIONS)
 

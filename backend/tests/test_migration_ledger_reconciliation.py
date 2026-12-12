@@ -12,6 +12,11 @@ import sys
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 
+
+def _lf_sha256(path: Path) -> str:
+    """Compare pinned source bytes across LF and core.autocrlf checkouts."""
+    return hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+
 from reconcile_migration_ledger import (
     CANONICAL_MIGRATIONS,
     RECONCILIATION_MIGRATIONS,
@@ -34,11 +39,11 @@ def test_scan_local_migrations_matches_canonical_sequence():
     assert len(migrations) == len(CANONICAL_MIGRATIONS)
     # Migration IDs are appended only together with their SQL files (later slices);
     # update the count and tail together when a migration slice lands.
-    assert len(CANONICAL_MIGRATIONS) == 35
+    assert len(CANONICAL_MIGRATIONS) == 36
     assert CANONICAL_MIGRATIONS[-3:] == (
-        ("20261107000002", "shopify_billing_columns"),
         ("20261124000001", "pr_sec_01_harden_profile_client_privileges"),
         ("20261124000002", "pr_sec_01_safe_profile_provisioning"),
+        ("20261212000001", "f_gr_revoke_client_privileges_outbox_and_events"),
     )
     for idx, (m, (exp_v, exp_name)) in enumerate(zip(migrations, CANONICAL_MIGRATIONS)):
         assert m.version == exp_v
@@ -439,38 +444,41 @@ def test_migration_31_outbox_and_retry_definitions():
         assert f"ALTER FUNCTION public.{sig} SET search_path = public, pg_temp;" in content
 
 
-def test_m2_remains_final_and_reconciliation_remains_latched():
-    """M2 remains the final source; generated reconciliation keeps its three-row latch."""
-    assert len(CANONICAL_MIGRATIONS) == 35
-    assert CANONICAL_MIGRATIONS[-2:] == (
+def test_m2_remains_protected_and_reconciliation_remains_latched():
+    """M2 remains protected; F-GR follows it without changing the three-row latch."""
+    assert len(CANONICAL_MIGRATIONS) == 36
+    assert CANONICAL_MIGRATIONS[-3:] == (
         ("20261124000001", "pr_sec_01_harden_profile_client_privileges"),
         ("20261124000002", "pr_sec_01_safe_profile_provisioning"),
+        ("20261212000001", "f_gr_revoke_client_privileges_outbox_and_events"),
     )
 
     migration = REPO_ROOT / "supabase" / "migrations" / "20261124000002_pr_sec_01_safe_profile_provisioning.sql"
     assert migration.exists(), "Migration 20261124000002 must exist"
-    assert scan_local_migrations(REPO_ROOT / "supabase" / "migrations")[-1].filepath == migration
+    assert scan_local_migrations(REPO_ROOT / "supabase" / "migrations")[-2].filepath == migration
 
     forward = generate_forward_reconciliation_sql()
     assert "PRECONDITION FAILED [P-01]: Expected exactly 3 starting rows" in forward
     assert "WHERE version IN (" in forward
     assert "20261124000001" not in forward
     assert "20261124000002" not in forward
+    assert "20261212000001" not in forward
     for sql in (generate_defensive_rollback_sql(), generate_post_reconciliation_verification_sql()):
         assert "20261124000001" not in sql
         assert "20261124000002" not in sql
+        assert "20261212000001" not in sql
 
 
 def test_t3_harness_manifest_covers_m2_ordering_concurrency_and_compensation():
     """T3 adds required cells without removing the T1/T2 cell contract."""
     manifest = json.loads((REPO_ROOT / "supabase/tests/pr_sec_01/cells.json").read_text(encoding="utf-8"))
-    manifest_bytes = (REPO_ROOT / "supabase/tests/pr_sec_01/cells.json").read_bytes()
-    baseline_bytes = (REPO_ROOT / "supabase/tests/pr_sec_01/baselines.json").read_bytes()
+    manifest_path = REPO_ROOT / "supabase/tests/pr_sec_01/cells.json"
+    baseline_path = REPO_ROOT / "supabase/tests/pr_sec_01/baselines.json"
     ids = {definition["id"] for definition in manifest["definitions"]}
 
     assert manifest["cell_count"] == 74
-    assert hashlib.sha256(manifest_bytes).hexdigest() == "76b2be9f39e583a4c11d232cf6216383610ec05b08344448703434ef9a55541a"
-    assert hashlib.sha256(baseline_bytes).hexdigest() == "79120ff0bc246053aa70075e29744fb36418b72afe21f931c1cc678dc1c0c778"
+    assert _lf_sha256(manifest_path) == "76b2be9f39e583a4c11d232cf6216383610ec05b08344448703434ef9a55541a"
+    assert _lf_sha256(baseline_path) == "79120ff0bc246053aa70075e29744fb36418b72afe21f931c1cc678dc1c0c778"
     assert manifest["cells"] == [f"test_cell[{definition['id']}]" for definition in manifest["definitions"]]
     assert len(manifest["cells"][:52]) == 52
     assert manifest["cell_count"] == len(manifest["cells"]) == len(manifest["definitions"])
@@ -493,17 +501,17 @@ def test_production_only_migration_sources_are_pinned_and_ordered():
         ("20261107000001", "p0_reconcile_worker_acls_and_outbox", "3e604c44706958836694c1ee613fee1780bd883b007a5ef334db6c019a3d93ad"),
         ("20261107000002", "shopify_billing_columns", "1fa0759e1324df9559a43e596bfe6311c76c7901ebb3146a394ebcf8a89fe66e"),
     )
-    assert len(CANONICAL_MIGRATIONS) == 35
+    assert len(CANONICAL_MIGRATIONS) == 36
     assert CANONICAL_MIGRATIONS[31:33] == tuple((version, name) for version, name, _ in expected)
     for version, name, expected_sha256 in expected:
         path = REPO_ROOT / "supabase" / "migrations" / f"{version}_{name}.sql"
         assert path.is_file()
-        assert hashlib.sha256(path.read_bytes()).hexdigest() == expected_sha256
+        assert _lf_sha256(path) == expected_sha256
 
 
 def test_reconciliation_never_stamps_production_only_or_pr_sec_versions():
     """A source import cannot convert already-applied or unreleased SQL into ledger repair."""
-    protected_versions = ("20261107000001", "20261107000002", "20261124000001", "20261124000002")
+    protected_versions = ("20261107000001", "20261107000002", "20261124000001", "20261124000002", "20261212000001")
     assert all(version not in {row[0] for row in RECONCILIATION_MIGRATIONS} for version in protected_versions)
     for sql in (
         generate_forward_reconciliation_sql(),

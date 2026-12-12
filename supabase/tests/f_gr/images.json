@@ -1,0 +1,6 @@
+{
+  "_note": "Resolved locally with `docker image inspect` on 2026-12-12. RepoDigests are OCI image-index digests. Registry reachability was NOT re-verified offline. Never pull by tag.",
+  "pg15": {"ref": "supabase/postgres@sha256:49653bf383f8e932839ae2b4723c5d7b367b00b5f507a24267eee39352030e58", "server": "PostgreSQL 15.20", "platform": "linux/amd64"},
+  "pg17": {"ref": "supabase/postgres@sha256:217546a793146a0e6b518e98f034eff0d30a072fea7da6945622a3a423e59573", "server": "PostgreSQL 17.12", "platform": "linux/amd64"},
+  "postgrest": {"ref": "postgrest/postgrest@sha256:5f4ce744539bbba786b4e24dbbd95bdb2a956dcf568c5374995a0ff4a68f5bd2", "server": "PostgREST v12.2.12", "platform": "linux/amd64"}
+}
