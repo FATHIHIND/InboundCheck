@@ -34,9 +34,9 @@ def test_scan_local_migrations_matches_canonical_sequence():
     assert len(migrations) == len(CANONICAL_MIGRATIONS)
     # Migration IDs are appended only together with their SQL files (later slices);
     # update the count and tail together when a migration slice lands.
-    assert len(CANONICAL_MIGRATIONS) == 33
+    assert len(CANONICAL_MIGRATIONS) == 35
     assert CANONICAL_MIGRATIONS[-3:] == (
-        ("20261031000002", "durable_notification_outbox_and_retry_scheduling"),
+        ("20261107000002", "shopify_billing_columns"),
         ("20261124000001", "pr_sec_01_harden_profile_client_privileges"),
         ("20261124000002", "pr_sec_01_safe_profile_provisioning"),
     )
@@ -439,9 +439,9 @@ def test_migration_31_outbox_and_retry_definitions():
         assert f"ALTER FUNCTION public.{sig} SET search_path = public, pg_temp;" in content
 
 
-def test_migration_33_m2_is_appended_and_reconciliation_remains_latched():
-    """M2 is appended as #33; generated reconciliation keeps its three-row latch."""
-    assert len(CANONICAL_MIGRATIONS) == 33
+def test_m2_remains_final_and_reconciliation_remains_latched():
+    """M2 remains the final source; generated reconciliation keeps its three-row latch."""
+    assert len(CANONICAL_MIGRATIONS) == 35
     assert CANONICAL_MIGRATIONS[-2:] == (
         ("20261124000001", "pr_sec_01_harden_profile_client_privileges"),
         ("20261124000002", "pr_sec_01_safe_profile_provisioning"),
@@ -485,3 +485,29 @@ def test_t3_harness_manifest_covers_m2_ordering_concurrency_and_compensation():
     assert {f"m2.ordering.before.C.pg{major}" for major in (15, 17)} <= ids
     assert {f"m2.ordering.after.C.pg{major}" for major in (15, 17)} <= ids
 
+
+
+def test_production_only_migration_sources_are_pinned_and_ordered():
+    """CS-01 imports historical bytes without changing their meaning or order."""
+    expected = (
+        ("20261107000001", "p0_reconcile_worker_acls_and_outbox", "3e604c44706958836694c1ee613fee1780bd883b007a5ef334db6c019a3d93ad"),
+        ("20261107000002", "shopify_billing_columns", "1fa0759e1324df9559a43e596bfe6311c76c7901ebb3146a394ebcf8a89fe66e"),
+    )
+    assert len(CANONICAL_MIGRATIONS) == 35
+    assert CANONICAL_MIGRATIONS[31:33] == tuple((version, name) for version, name, _ in expected)
+    for version, name, expected_sha256 in expected:
+        path = REPO_ROOT / "supabase" / "migrations" / f"{version}_{name}.sql"
+        assert path.is_file()
+        assert hashlib.sha256(path.read_bytes()).hexdigest() == expected_sha256
+
+
+def test_reconciliation_never_stamps_production_only_or_pr_sec_versions():
+    """A source import cannot convert already-applied or unreleased SQL into ledger repair."""
+    protected_versions = ("20261107000001", "20261107000002", "20261124000001", "20261124000002")
+    assert all(version not in {row[0] for row in RECONCILIATION_MIGRATIONS} for version in protected_versions)
+    for sql in (
+        generate_forward_reconciliation_sql(),
+        generate_defensive_rollback_sql(),
+        generate_post_reconciliation_verification_sql(),
+    ):
+        assert all(version not in sql for version in protected_versions)

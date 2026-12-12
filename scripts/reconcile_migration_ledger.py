@@ -68,14 +68,20 @@ CANONICAL_MIGRATIONS: Tuple[Tuple[str, str], ...] = (
     ("20261029000001", "durable_failover_dispatch_intent_and_quarantine"),
     ("20261031000001", "harden_worker_rpc_acls_and_overloads"),
     ("20261031000002", "durable_notification_outbox_and_retry_scheduling"),
+    ("20261107000001", "p0_reconcile_worker_acls_and_outbox"),
+    ("20261107000002", "shopify_billing_columns"),
     ("20261124000001", "pr_sec_01_harden_profile_client_privileges"),
     ("20261124000002", "pr_sec_01_safe_profile_provisioning"),
 )
 # Backward-compatible alias for existing test imports
 CANONICAL_28_MIGRATIONS = CANONICAL_MIGRATIONS
-# M1/M2 are physical migrations. Ledger reconciliation must never stamp them
-# as applied before an operator has actually run their SQL.
-RECONCILIATION_MIGRATIONS = CANONICAL_MIGRATIONS[:-2]
+# The production ledger records the 20261107 versions; M1/M2 require physical
+# execution. The legacy three-row repair must never stamp any of them.
+NON_RECONCILIATION_VERSIONS = frozenset((
+    "20261107000001", "20261107000002",
+    "20261124000001", "20261124000002",
+))
+RECONCILIATION_MIGRATIONS = tuple(row for row in CANONICAL_MIGRATIONS if row[0] not in NON_RECONCILIATION_VERSIONS)
 
 PRODUCTION_REF = "tbjcldcoozvuvyipeonh"
 STAGING_REF = "wymgyqnqwlliotkxamtd"
