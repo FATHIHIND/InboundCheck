@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "denied": [
+    {
+      "version": "20261029000001",
+      "name": "durable_failover_dispatch_intent_and_quarantine",
+      "git_blob": "64709bb91faf1f293396890b76faab467267ed38",
+      "sha256_lf": "a575bd1254adcf91603e5317bb48cf96f0a2aac40ce36cfa92686cf83a06bc46",
+      "bytes": 11291,
+      "disposition": "PARTIALLY_SUPERSEDED",
+      "reason": "Partially superseded: production keeps older worker function bodies; their replacement belongs to a separate reviewed change set, never a blind apply."
+    },
+    {
+      "version": "20261031000001",
+      "name": "harden_worker_rpc_acls_and_overloads",
+      "git_blob": "1653b35f005fdc0be9523e0ccf78a33c727541de",
+      "sha256_lf": "7b0276a80420373cf1b5664865bd0ae0e5227f993901846a7a6ee58ed6432207",
+      "bytes": 10207,
+      "disposition": "OBSOLETE",
+      "reason": "Obsolete: its access-control effect is already present and superseded by migration 20261107000001; it must neither be applied nor stamped."
+    },
+    {
+      "version": "20261031000002",
+      "name": "durable_notification_outbox_and_retry_scheduling",
+      "git_blob": "dae6fc7862ae17b54d8d52b623f9f6a6b26eb868",
+      "sha256_lf": "fef38033f3fe28d1cf21334bedb67570d156c5bc05223161ba15d74f4c514494",
+      "bytes": 15407,
+      "disposition": "UNSAFE",
+      "reason": "Unsafe: would overwrite the hardened outbox claim function and add a second retry scheduling overload, reopening the duplicate-send class."
+    }
+  ]
+}

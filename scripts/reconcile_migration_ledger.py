@@ -82,6 +82,8 @@ NON_RECONCILIATION_VERSIONS = frozenset((
     "20261107000001", "20261107000002",
     "20261124000001", "20261124000002",
     "20261212000001",
+    # Unsafe October migrations: never stamped (see supabase/migration-deny.json).
+    "20261029000001", "20261031000001", "20261031000002",
 ))
 RECONCILIATION_MIGRATIONS = tuple(row for row in CANONICAL_MIGRATIONS if row[0] not in NON_RECONCILIATION_VERSIONS)
 

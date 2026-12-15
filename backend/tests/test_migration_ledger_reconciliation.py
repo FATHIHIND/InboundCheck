@@ -511,7 +511,10 @@ def test_production_only_migration_sources_are_pinned_and_ordered():
 
 def test_reconciliation_never_stamps_production_only_or_pr_sec_versions():
     """A source import cannot convert already-applied or unreleased SQL into ledger repair."""
-    protected_versions = ("20261107000001", "20261107000002", "20261124000001", "20261124000002", "20261212000001")
+    protected_versions = (
+        "20261029000001", "20261031000001", "20261031000002",
+        "20261107000001", "20261107000002", "20261124000001", "20261124000002", "20261212000001",
+    )
     assert all(version not in {row[0] for row in RECONCILIATION_MIGRATIONS} for version in protected_versions)
     for sql in (
         generate_forward_reconciliation_sql(),
@@ -519,3 +522,53 @@ def test_reconciliation_never_stamps_production_only_or_pr_sec_versions():
         generate_post_reconciliation_verification_sql(),
     ):
         assert all(version not in sql for version in protected_versions)
+
+
+_PINNED_28_RECONCILIATION_VERSIONS = (
+    "20260903000001", "20260904000001", "20260908000001",
+    "20260909000001", "20260909000002", "20260910000001",
+    "20260911000001", "20260912000001", "20260912000002",
+    "20260912000003", "20260912000004", "20260913000001",
+    "20260913000002", "20260913000003", "20260913000004",
+    "20260916000001", "20260924000001", "20260925000001",
+    "20260925000002", "20260925000003", "20260926000001",
+    "20260926000002", "20260928000001", "20260930000001",
+    "20260930000002", "20260930000003", "20261001000001",
+    "20261012000001",
+)
+_OCTOBER_DENIED_VERSIONS = ("20261029000001", "20261031000001", "20261031000002")
+
+
+def test_legacy_reconcile_refusals_preserved_and_set_is_the_pinned_28():
+    """Excluding the three October versions only shrinks the set; every refusal marker stays."""
+    forward = generate_forward_reconciliation_sql()
+    for marker in ("P-01", "P-02", "P-03", "P-04", "P-05", "P-06", "P-07", "P-08"):
+        assert f"PRECONDITION FAILED [{marker}]" in forward
+    for legacy_version in ("20260910165935", "20260910195242", "20260910203910"):
+        assert legacy_version in forward
+    assert "PRECONDITION FAILED [P-01]: Expected exactly 3 starting rows" in forward
+    assert tuple(row[0] for row in RECONCILIATION_MIGRATIONS) == _PINNED_28_RECONCILIATION_VERSIONS
+    previous_31 = tuple(
+        row[0] for row in CANONICAL_MIGRATIONS
+        if row[0] not in {"20261107000001", "20261107000002", "20261124000001", "20261124000002", "20261212000001"}
+    )
+    assert len(previous_31) == 31
+    assert tuple(sorted(_PINNED_28_RECONCILIATION_VERSIONS + _OCTOBER_DENIED_VERSIONS)) == previous_31
+    for sql in (forward, generate_defensive_rollback_sql(), generate_post_reconciliation_verification_sql()):
+        assert all(version not in sql for version in _OCTOBER_DENIED_VERSIONS)
+
+
+def test_legacy_reconcile_refuses_production_like_ledger():
+    """A 30-row production-like ledger can never be reconciled by the legacy three-row swap."""
+    production_like = [
+        {"version": v, "name": n, "created_by": "x", "idempotency_key": None, "rollback": None, "statements": ["select 1;"]}
+        for v, n in CANONICAL_MIGRATIONS
+        if v not in _OCTOBER_DENIED_VERSIONS and v not in {"20261124000001", "20261124000002", "20261212000001"}
+    ]
+    assert len(production_like) == 30
+    valid, errors = validate_ledger_baseline(production_like)
+    assert valid is False
+    assert any("Row count mismatch: expected exactly 3 rows, found 30" in e for e in errors)
+    plan = plan_reconciliation(production_like)
+    assert plan["can_reconcile"] is False
+    assert plan["baseline_valid"] is False
